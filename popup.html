@@ -16,53 +16,168 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      font-family: Arial, sans-serif;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       background: #1a1a1a;
       color: #ffffff;
     }
-    .domain {
-      font-size: 16px;
-      font-weight: bold;
-      margin-bottom: 25px;
-      color: #ffffff;
-      padding: 0 15px;
-      text-align: center;
-      word-break: break-word;
+    .site-chip {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
       max-width: 100%;
+      padding: 8px 14px 8px 10px;
+      margin-bottom: 26px;
+      border-radius: 999px;
+      background:
+        radial-gradient(circle at 50% -40%, rgba(125,180,255,0.10), transparent 70%),
+        rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.09);
+      box-shadow:
+        inset 0 1px 0 rgba(255,255,255,0.07),
+        0 6px 18px rgba(0,0,0,0.35);
+    }
+    .site-chip::before {
+      content: '';
+      flex: none;
+      width: 7px;
+      height: 7px;
+      margin-left: 4px;
+      border-radius: 50%;
+      background: #5a6274;
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+    body.enabled .site-chip::before {
+      background: #4285f4;
+      box-shadow: 0 0 8px rgba(66,133,244,0.9);
+    }
+    .domain {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: #e8ecf4;
+      padding: 0;
+      text-align: left;
+      word-break: break-all;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .toggle-btn {
-      width: 80px;
-      height: 80px;
+      --size: 84px;
+      --icon: 40px;
+      position: relative;
+      width: var(--size);
+      height: var(--size);
       border-radius: 50%;
-      border: 3px solid #4285f4;
+      border: none;
       cursor: pointer;
       background: transparent;
+      padding: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: all 0.3s;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.15s ease;
+    }
+    .toggle-btn:active {
+      transform: scale(0.92);
+    }
+    .toggle-btn:focus-visible {
+      outline: 2px solid #7db4ff;
+      outline-offset: 4px;
+    }
+    .toggle-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      padding: 3px;
+      background: conic-gradient(
+        from var(--angle, 0deg),
+        #4285f4, #7db4ff, #a78bfa, #4285f4
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+      animation: ring-spin 4s linear infinite;
+      opacity: 0.45;
+      transition: opacity 0.4s ease;
+    }
+    .toggle-btn.on::before {
+      opacity: 1;
+    }
+    @property --angle {
+      syntax: '<angle>';
+      initial-value: 0deg;
+      inherits: false;
+    }
+    @keyframes ring-spin {
+      to { --angle: 360deg; }
+    }
+    .toggle-btn::after {
+      content: '';
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 32% 28%, rgba(255,255,255,0.10), transparent 42%),
+        radial-gradient(circle at 50% 110%, rgba(66,133,244,0.18), transparent 60%),
+        #23252e;
+      box-shadow:
+        inset 0 1px 1px rgba(255,255,255,0.08),
+        inset 0 -8px 16px rgba(0,0,0,0.45),
+        0 8px 24px rgba(0,0,0,0.5);
+      transition: background 0.4s ease, box-shadow 0.4s ease;
+    }
+    .toggle-btn.on::after {
+      background:
+        radial-gradient(circle at 32% 28%, rgba(255,255,255,0.22), transparent 45%),
+        radial-gradient(circle at 50% 115%, rgba(66,133,244,0.55), transparent 62%),
+        linear-gradient(160deg, #3d6fd6, #2a4d9e);
+      box-shadow:
+        inset 0 1px 1px rgba(255,255,255,0.25),
+        inset 0 -6px 14px rgba(0,0,0,0.25),
+        0 0 22px rgba(66,133,244,0.55),
+        0 0 48px rgba(66,133,244,0.28),
+        0 10px 28px rgba(0,0,0,0.5);
     }
     .toggle-btn svg {
-      width: 40px;
-      height: 40px;
-      stroke: #4285f4;
-      stroke-width: 2;
+      position: absolute;
+      z-index: 1;
+      left: 50%;
+      top: 50%;
+      margin: calc(var(--icon) / -2) 0 0 calc(var(--icon) / -2);
+      width: var(--icon);
+      height: var(--icon);
       fill: none;
-      transition: all 0.3s;
-    }
-    .toggle-btn.on {
-      background: #4285f4;
+      stroke: #9aa4b8;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: stroke 0.3s ease;
     }
     .toggle-btn.on svg {
       stroke: #ffffff;
-      fill: #ffffff;
     }
-    .toggle-btn.off {
-      background: transparent;
+    .toggle-btn .icon-on {
+      position: absolute;
+      opacity: 0;
+      transform: scale(0.6) rotate(-30deg);
+      transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
-    .toggle-btn.off svg {
-      stroke: #4285f4;
-      fill: none;
+    .toggle-btn .icon-off {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .toggle-btn.on .icon-on {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+    }
+    .toggle-btn.on .icon-off {
+      opacity: 0;
+      transform: scale(0.6) rotate(30deg);
     }
     @media (max-width: 350px) {
       body {
@@ -71,16 +186,11 @@
         padding: 25px 15px;
       }
       .domain {
-        font-size: 14px;
-        margin-bottom: 30px;
+        font-size: 13px;
       }
       .toggle-btn {
-        width: 90px;
-        height: 90px;
-      }
-      .toggle-btn svg {
-        width: 45px;
-        height: 45px;
+        --size: 76px;
+        --icon: 36px;
       }
     }
     @media (min-width: 600px) {
@@ -89,24 +199,27 @@
         min-height: 200px;
       }
       .domain {
-        font-size: 18px;
+        font-size: 15px;
       }
       .toggle-btn {
-        width: 100px;
-        height: 100px;
-      }
-      .toggle-btn svg {
-        width: 50px;
-        height: 50px;
+        --size: 96px;
+        --icon: 46px;
       }
     }
   </style>
 </head>
 <body>
-  <div id="domain" class="domain">Loading...</div>
-  <button id="toggleBtn" class="toggle-btn">
-    <svg viewBox="0 0 24 24">
-      <path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/>
+  <div class="site-chip">
+    <div id="domain" class="domain">Loading...</div>
+  </div>
+  <button id="toggleBtn" class="toggle-btn off">
+    <svg class="icon-off" viewBox="0 0 24 24">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+    <svg class="icon-on" viewBox="0 0 24 24">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
     </svg>
   </button>
   <script src="popup.js"></script>

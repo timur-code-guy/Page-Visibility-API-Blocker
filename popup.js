@@ -3,11 +3,8 @@ document.addEventListener('DOMContentLoaded', function() {
   const domain = document.getElementById('domain');
 
   function updateUI(enabled) {
-    if (enabled) {
-      toggleBtn.className = 'toggle-btn on';
-    } else {
-      toggleBtn.className = 'toggle-btn off';
-    }
+    toggleBtn.className = enabled ? 'toggle-btn on' : 'toggle-btn off';
+    document.body.classList.toggle('enabled', enabled);
   }
 
   browser.tabs.query({ active: true, currentWindow: true }, function(tabs) {

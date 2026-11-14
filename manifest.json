@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Disable-PageVisibility-API",
-  "version": "1.0",
-  "description": "Blocks Page Visibility API to prevent websites from detecting tab switching, window minimization, or navigation. Intercepts and masks visibility events, ensuring websites always perceive your page as active and visible.",
+  "version": "1.1",
+  "description": "Blocks Page Visibility API, so websites cannot detect tab switching, window minimization or navigation — it masks visibility events, focus and page state. You can read source code here: https://github.com/timur-code-guy/Page-Visibility-API-Blocker/",
 
   "browser_specific_settings": {
   "gecko": {
