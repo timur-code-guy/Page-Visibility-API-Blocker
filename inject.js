@@ -2,14 +2,15 @@
   "use strict";
 
   var isLoaded = false;
+  var FLAG = "pvb";
 
   function loadMainScript() {
     if (isLoaded) return;
-    isLoaded = true;
-
     var xhr = new XMLHttpRequest();
     xhr.open("GET", browser.runtime.getURL("main.js"), false);
     xhr.send(null);
+    if (!xhr.responseText) return;
+    isLoaded = true;
 
     var script = document.createElement("script");
     script.textContent = xhr.responseText;
@@ -17,22 +18,46 @@
     script.remove();
   }
 
-  function unloadMainScript() {
-    location.reload();
+  function getFlag() {
+    try { return window.sessionStorage.getItem(FLAG); } catch (e) { return null; }
+  }
+
+  function setFlag(value) {
+    try {
+      if (value === null) window.sessionStorage.removeItem(FLAG);
+      else window.sessionStorage.setItem(FLAG, value);
+    } catch (e) {}
+  }
+
+  var injected = false;
+  if (getFlag() !== "0") {
+    loadMainScript();
+    injected = isLoaded;
   }
 
   browser.storage.local.get({ enabled: true }, function(result) {
-    if (result.enabled !== false) {
-      loadMainScript();
+    var enabled = result.enabled !== false;
+    if (enabled) {
+      if (getFlag() === "0") {
+        setFlag(null);
+        loadMainScript();
+      }
+    } else {
+      if (injected || getFlag() !== "0") {
+        setFlag("0");
+        if (injected) location.reload();
+      }
     }
   });
 
-  browser.runtime.onMessage.addListener(function(request, sender, sendResponse) {
+  browser.runtime.onMessage.addListener(function(request) {
     if (request.action === 'toggle') {
       if (request.enabled) {
+        setFlag(null);
         loadMainScript();
       } else {
-        unloadMainScript();
+        setFlag("0");
+        location.reload();
       }
     }
   });

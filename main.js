@@ -1,122 +1,134 @@
 (function() {
   "use strict";
 
-  if (window.__pvb) return;
-  window.__pvb = true;
+  var NativeProxy = Proxy;
+  var NativeMap = Map;
+  var NativeWeakMap = WeakMap;
+  var objCreate = Object.create;
+  var objKeys = Object.keys;
+  var objDefineProperty = Object.defineProperty;
+  var objGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+  var objGetPrototypeOf = Object.getPrototypeOf;
+  var objSetPrototypeOf = Object.setPrototypeOf;
+  var reflectApply = Reflect.apply;
+  var reflectGet = Reflect.get;
+  var fnToString = Function.prototype.toString;
+  var mapGet = NativeMap.prototype.get;
+  var wmGet = NativeWeakMap.prototype.get;
+  var wmSet = NativeWeakMap.prototype.set;
+  var perfNow = performance.now;
+  var setTimeoutNative = window.setTimeout;
+  var clearTimeoutNative = window.clearTimeout;
+  var addEventListenerNative = EventTarget.prototype.addEventListener;
 
-  var VISIBILITY_PROPS = ['hidden', 'visibilityState', 'webkitHidden', 'webkitVisibilityState', 'mozHidden', 'mozVisibilityState', 'msHidden', 'msVisibilityState'];
-  var BLOCKED_EVENTS = new Set(['visibilitychange', 'webkitvisibilitychange', 'mozvisibilitychange', 'msvisibilitychange', 'blur', 'focus', 'focusin', 'focusout', 'pagehide', 'pageshow', 'mouseleave', 'mouseenter']);
+  var SpoofedStrings = new NativeMap();
 
-  function defineProperty(obj, prop, descriptor) {
-    try {
-      Object.defineProperty(obj, prop, descriptor);
-    } catch (e) {}
+  function nativeStringOf(fn) {
+    return reflectApply(fnToString, fn, []);
   }
 
-  function defineGetter(obj, prop, getter) {
-    defineProperty(obj, prop, { configurable: true, get: getter });
+  function maskCallable(nativeFn, impl, displayName) {
+    var handler = {
+      apply: function(target, thisArg, args) {
+        return reflectApply(impl, thisArg, args);
+      }
+    };
+    if (displayName !== undefined) {
+      handler.get = function(target, prop, receiver) {
+        if (prop === "name") return displayName;
+        if (prop === "length") return 0;
+        return reflectGet(target, prop, receiver);
+      };
+    }
+    var proxy = new NativeProxy(nativeFn, handler);
+    SpoofedStrings.set(proxy, displayName !== undefined
+      ? "function " + displayName + "() { [native code] }"
+      : nativeStringOf(nativeFn));
+    return proxy;
   }
 
-  function defineNoopSetter(obj, prop) {
-    defineProperty(obj, prop, { configurable: true, set: function() {}, get: function() { return null; } });
+  var fakeToString = new NativeProxy(fnToString, {
+    apply: function(target, thisArg, args) {
+      var spoofed = reflectApply(mapGet, SpoofedStrings, [thisArg]);
+      if (spoofed !== undefined) return spoofed;
+      return reflectApply(target, thisArg, args);
+    }
+  });
+  SpoofedStrings.set(fakeToString, nativeStringOf(fnToString));
+  var toStringDesc = objGetOwnPropertyDescriptor(Function.prototype, "toString");
+  objDefineProperty(Function.prototype, "toString", {
+    value: fakeToString,
+    writable: toStringDesc ? toStringDesc.writable : true,
+    enumerable: toStringDesc ? toStringDesc.enumerable : false,
+    configurable: toStringDesc ? toStringDesc.configurable : true
+  });
+
+  function findDescriptor(obj, prop) {
+    var cur = obj;
+    while (cur !== null && cur !== undefined) {
+      var desc = objGetOwnPropertyDescriptor(cur, prop);
+      if (desc) return { owner: cur, prop: prop, desc: desc };
+      cur = objGetPrototypeOf(cur);
+    }
+    return null;
   }
 
-  var nativeHiddenGetter = (Object.getOwnPropertyDescriptor(Document.prototype, 'hidden') || {}).get;
-  var nativeVisStateGetter = (Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState') || {}).get;
-  var nativeRAF = window.requestAnimationFrame;
-  var nativeCAF = window.cancelAnimationFrame;
+  function redefineValue(found, impl) {
+    objDefineProperty(found.owner, found.prop, {
+      value: maskCallable(found.desc.value, impl),
+      writable: found.desc.writable,
+      enumerable: found.desc.enumerable,
+      configurable: found.desc.configurable
+    });
+  }
+
+  var hiddenDesc = objGetOwnPropertyDescriptor(Document.prototype, "hidden");
+  var visStateDesc = objGetOwnPropertyDescriptor(Document.prototype, "visibilityState");
+  var nativeHiddenGetter = hiddenDesc && hiddenDesc.get;
+  var nativeVisStateGetter = visStateDesc && visStateDesc.get;
 
   function isTabHidden() {
     try {
-      if (nativeHiddenGetter) return !!nativeHiddenGetter.call(document);
-      if (nativeVisStateGetter) return nativeVisStateGetter.call(document) !== 'visible';
+      if (nativeHiddenGetter) return !!reflectApply(nativeHiddenGetter, document, []);
+      if (nativeVisStateGetter) return reflectApply(nativeVisStateGetter, document, []) !== "visible";
     } catch (e) {}
     return false;
   }
 
+  var VISIBILITY_PROPS = ["hidden", "visibilityState", "webkitHidden", "webkitVisibilityState", "mozHidden", "mozVisibilityState", "msHidden", "msVisibilityState"];
   VISIBILITY_PROPS.forEach(function(prop) {
-    defineGetter(Document.prototype, prop, function() {
-      return prop.includes('Hidden') ? false : 'visible';
+    var found = findDescriptor(Document.prototype, prop);
+    if (!found || typeof found.desc.get !== "function") return;
+    var returnsHidden = prop === "hidden" || prop.slice(-6) === "Hidden";
+    objDefineProperty(found.owner, prop, {
+      configurable: found.desc.configurable,
+      enumerable: found.desc.enumerable,
+      get: maskCallable(found.desc.get, function() {
+        return returnsHidden ? false : "visible";
+      }),
+      set: found.desc.set
     });
   });
 
-  defineGetter(Document.prototype, 'hasFocus', function() { return true; });
+  var hasFocusFound = findDescriptor(Document.prototype, "hasFocus");
+  if (hasFocusFound && typeof hasFocusFound.desc.value === "function") {
+    redefineValue(hasFocusFound, function() { return true; });
+  }
+
+  var BLOCKED_EVENTS = ["visibilitychange", "webkitvisibilitychange", "mozvisibilitychange", "msvisibilitychange", "blur", "focus", "focusin", "focusout", "pagehide", "pageshow", "freeze", "resume", "mouseleave", "mouseenter"];
+
+  var evtStopImm = Event.prototype.stopImmediatePropagation;
+  var evtStop = Event.prototype.stopPropagation;
+  var evtPrevent = Event.prototype.preventDefault;
 
   function stopEvent(evt) {
-    evt.stopImmediatePropagation();
-    evt.stopPropagation();
-    evt.preventDefault();
+    reflectApply(evtStopImm, evt, []);
+    reflectApply(evtStop, evt, []);
+    reflectApply(evtPrevent, evt, []);
   }
 
-  window.addEventListener('visibilitychange', function() {
-    scheduleRafPump();
-  }, true);
-
-  BLOCKED_EVENTS.forEach(function(eventName) {
-    window.addEventListener(eventName, stopEvent, true);
-    document.addEventListener(eventName, stopEvent, true);
-  });
-
-  var nativeAddEventListener = EventTarget.prototype.addEventListener;
-  var nativeRemoveEventListener = EventTarget.prototype.removeEventListener;
-
-  EventTarget.prototype.addEventListener = function(type, listener, options) {
-    if (BLOCKED_EVENTS.has(type)) return;
-    return nativeAddEventListener.call(this, type, listener, options);
-  };
-
-  EventTarget.prototype.removeEventListener = function(type, listener, options) {
-    if (BLOCKED_EVENTS.has(type)) return;
-    return nativeRemoveEventListener.call(this, type, listener, options);
-  };
-
-  defineNoopSetter(window, 'onblur');
-  defineNoopSetter(window, 'onfocus');
-  defineNoopSetter(document, 'onvisibilitychange');
-  defineNoopSetter(document, 'onblur');
-  defineNoopSetter(document, 'onfocus');
-
-  if (window.BroadcastChannel) {
-    var nativeBroadcastChannel = window.BroadcastChannel;
-    window.BroadcastChannel = function(name) {
-      return { name: name, postMessage: function() {}, close: function() {}, addEventListener: function() {}, removeEventListener: function() {}, onmessage: null };
-    };
-    window.BroadcastChannel.prototype = nativeBroadcastChannel.prototype;
-  }
-
-  if (window.PerformanceObserver) {
-    var nativeObserve = PerformanceObserver.prototype.observe;
-    PerformanceObserver.prototype.observe = function(options) {
-      if (options.entryTypes && options.entryTypes.indexOf('visibility-state') !== -1) {
-        options.entryTypes = options.entryTypes.filter(function(type) { return type !== 'visibility-state'; });
-      }
-      if (options.type === 'visibility-state') return;
-      return nativeObserve.call(this, options);
-    };
-  }
-
-  var rafCallbacks = {};
-  var rafIdCounter = 0;
-  var rafInterval = 16.67;
-  var pumpNativeId = 0;
-  var pumpTimer = null;
-
-  function hasPendingRaf() {
-    for (var k in rafCallbacks) return true;
-    return false;
-  }
-
-  function drainRafCallbacks() {
-    var now = performance.now();
-    var ids = Object.keys(rafCallbacks);
-    for (var i = 0; i < ids.length; i++) {
-      var id = ids[i];
-      var cb = rafCallbacks[id];
-      delete rafCallbacks[id];
-      if (cb) {
-        try { cb(now); } catch (e) {}
-      }
-    }
+  function nativeListen(target, type, fn, capture) {
+    reflectApply(addEventListenerNative, target, [type, fn, capture]);
   }
 
   function scheduleRafPump() {
@@ -127,59 +139,264 @@
     }
     if (isTabHidden()) {
       if (pumpNativeId) {
-        nativeCAF.call(window, pumpNativeId);
+        reflectApply(nativeCAF, window, [pumpNativeId]);
         pumpNativeId = 0;
       }
       if (!pumpTimer) {
-        pumpTimer = setTimeout(function() {
+        pumpTimer = reflectApply(setTimeoutNative, window, [function() {
           pumpTimer = null;
           if (isTabHidden()) {
             drainRafCallbacks();
             scheduleRafPump();
           }
-        }, rafInterval);
+        }, rafInterval]);
       }
     } else {
       if (pumpTimer) {
-        clearTimeout(pumpTimer);
+        reflectApply(clearTimeoutNative, window, [pumpTimer]);
         pumpTimer = null;
       }
       if (!pumpNativeId) {
-        pumpNativeId = nativeRAF.call(window, function pump() {
+        pumpNativeId = reflectApply(nativeRAF, window, [function pump() {
           pumpNativeId = 0;
           drainRafCallbacks();
           scheduleRafPump();
-        });
+        }]);
       }
     }
   }
 
-  window.requestAnimationFrame = function(callback) {
-    var id = ++rafIdCounter;
-    rafCallbacks[id] = callback;
+  nativeListen(window, "visibilitychange", function() {
     scheduleRafPump();
-    return id;
-  };
+  }, true);
 
-  window.cancelAnimationFrame = function(id) {
-    delete rafCallbacks[id];
-  };
+  BLOCKED_EVENTS.forEach(function(eventName) {
+    nativeListen(window, eventName, stopEvent, true);
+    nativeListen(document, eventName, stopEvent, true);
+  });
 
-  function proxyAudioContext(nativeCtx) {
-    var ProxyCtx = function() {
-      var ctx = new (Function.prototype.bind.apply(nativeCtx, [null].concat(Array.prototype.slice.call(arguments))))();
-      var realState = ctx.state;
-      defineGetter(ctx, 'state', function() {
-        return (realState === 'interrupted' || realState === 'suspended') ? 'running' : realState;
+  [window, document].forEach(function(target) {
+    BLOCKED_EVENTS.forEach(function(eventName) {
+      var found = findDescriptor(target, "on" + eventName);
+      if (!found || typeof found.desc.set !== "function") return;
+      var desc = found.desc;
+      objDefineProperty(found.owner, found.prop, {
+        configurable: desc.configurable,
+        enumerable: desc.enumerable,
+        get: desc.get,
+        set: maskCallable(desc.set, function() {})
       });
-      ctx.addEventListener('statechange', function() { realState = ctx.state; });
-      return ctx;
-    };
-    ProxyCtx.prototype = nativeCtx.prototype;
-    return ProxyCtx;
+    });
+  });
+
+  if (window.BroadcastChannel) {
+    var OrigBC = window.BroadcastChannel;
+    var bcProto = OrigBC.prototype;
+    function bcNative(prop) {
+      var f = findDescriptor(bcProto, prop);
+      return f && typeof f.desc.value === "function" ? f.desc.value : null;
+    }
+    var fakeBC = new NativeProxy(OrigBC, {
+      construct: function(target, args) {
+        var proto = OrigBC.prototype;
+        var channel = {
+          onmessage: null,
+          name: args.length ? args[0] : undefined
+        };
+        ["postMessage", "close", "addEventListener", "removeEventListener", "dispatchEvent"].forEach(function(m) {
+          var native = bcNative(m);
+          channel[m] = native ? maskCallable(native, m === "dispatchEvent" ? function() { return true; } : function() {}) : function() {};
+        });
+        objSetPrototypeOf(channel, proto);
+        return channel;
+      }
+    });
+    SpoofedStrings.set(fakeBC, nativeStringOf(OrigBC));
+    var bcDesc = objGetOwnPropertyDescriptor(window, "BroadcastChannel");
+    objDefineProperty(window, "BroadcastChannel", {
+      value: fakeBC,
+      writable: bcDesc ? bcDesc.writable : true,
+      enumerable: bcDesc ? bcDesc.enumerable : false,
+      configurable: bcDesc ? bcDesc.configurable : true
+    });
   }
 
-  if (window.AudioContext) window.AudioContext = proxyAudioContext(window.AudioContext);
-  if (window.webkitAudioContext) window.webkitAudioContext = proxyAudioContext(window.webkitAudioContext);
+  if (window.PerformanceObserver) {
+    var poFound = findDescriptor(PerformanceObserver.prototype, "observe");
+    if (poFound && typeof poFound.desc.value === "function") {
+      var nativeObserve = poFound.desc.value;
+      redefineValue(poFound, function() {
+        var options = arguments[0];
+        if (options && typeof options === "object") {
+          if (options.type === "visibility-state") return;
+          var hasEntryTypes = options.entryTypes !== undefined;
+          var filtered = null;
+          if (hasEntryTypes && options.entryTypes) {
+            filtered = [];
+            for (var i = 0; i < options.entryTypes.length; i++) {
+              if (options.entryTypes[i] !== "visibility-state") filtered.push(options.entryTypes[i]);
+            }
+          }
+          if (filtered && filtered.length === 0 && options.type === undefined) return;
+          if (filtered) {
+            var copy = {};
+            var keys = objKeys(options);
+            for (var j = 0; j < keys.length; j++) copy[keys[j]] = options[keys[j]];
+            copy.entryTypes = filtered;
+            return reflectApply(nativeObserve, this, [copy]);
+          }
+        }
+        return reflectApply(nativeObserve, this, arguments);
+      });
+    }
+  }
+
+  var audioProtos = [];
+  ["AudioContext", "webkitAudioContext"].forEach(function(name) {
+    var ctor = window[name];
+    if (typeof ctor === "function" && ctor.prototype) audioProtos.push(ctor);
+  });
+  if (audioProtos.length) {
+    var stateFound = null;
+    for (var i = 0; i < audioProtos.length; i++) {
+      stateFound = findDescriptor(audioProtos[i].prototype, "state");
+      if (stateFound) break;
+    }
+    if (stateFound && typeof stateFound.desc.get === "function") {
+      var nativeStateGet = stateFound.desc.get;
+      objDefineProperty(stateFound.owner, stateFound.prop, {
+        configurable: stateFound.desc.configurable,
+        enumerable: stateFound.desc.enumerable,
+        get: maskCallable(nativeStateGet, function() {
+          var isAudio = false;
+          for (var j = 0; j < audioProtos.length; j++) {
+            if (this instanceof audioProtos[j]) { isAudio = true; break; }
+          }
+          if (!isAudio) return reflectApply(nativeStateGet, this, []);
+          var s = reflectApply(nativeStateGet, this, []);
+          return (s === "interrupted" || s === "suspended") ? "running" : s;
+        }),
+        set: stateFound.desc.set
+      });
+    }
+  }
+
+  var nativeRIC = window.requestIdleCallback;
+  if (typeof nativeRIC === "function") {
+    var deadlineData = new NativeWeakMap();
+    if (window.IdleDeadline) {
+      var didTimeoutFound = findDescriptor(IdleDeadline.prototype, "didTimeout");
+      if (didTimeoutFound && typeof didTimeoutFound.desc.get === "function") {
+        objDefineProperty(didTimeoutFound.owner, didTimeoutFound.prop, {
+          configurable: didTimeoutFound.desc.configurable,
+          enumerable: didTimeoutFound.desc.enumerable,
+          get: maskCallable(didTimeoutFound.desc.get, function() {
+            var d = reflectApply(wmGet, deadlineData, [this]);
+            return d ? d.didTimeout : false;
+          }),
+          set: didTimeoutFound.desc.set
+        });
+      }
+      var timeRemainingFound = findDescriptor(IdleDeadline.prototype, "timeRemaining");
+      if (timeRemainingFound && typeof timeRemainingFound.desc.value === "function") {
+        redefineValue(timeRemainingFound, function() {
+          var d = reflectApply(wmGet, deadlineData, [this]);
+          if (!d) return 0;
+          var left = d.endTime - reflectApply(perfNow, performance, []);
+          return left > 0 ? left : 0;
+        });
+      }
+    }
+
+    var ricEntries = objCreate(null);
+    var ricIdCounter = 0;
+    var ricFound = findDescriptor(window, "requestIdleCallback");
+    if (ricFound && typeof ricFound.desc.value === "function") {
+      redefineValue(ricFound, function(callback, options) {
+        if (typeof callback !== "function") {
+          throw new TypeError("Failed to execute 'requestIdleCallback': parameter 1 is not of type 'Function'.");
+        }
+        var id = ++ricIdCounter;
+        var hasTimeout = options && typeof options.timeout === "number";
+        var delay = hasTimeout ? options.timeout : 50;
+        var timer = reflectApply(setTimeoutNative, window, [function() {
+          var entry = ricEntries[id];
+          if (!entry) return;
+          delete ricEntries[id];
+          var deadline;
+          if (window.IdleDeadline) {
+            deadline = objCreate(IdleDeadline.prototype);
+            reflectApply(wmSet, deadlineData, [deadline, {
+              didTimeout: hasTimeout,
+              endTime: reflectApply(perfNow, performance, []) + 50
+            }]);
+          } else {
+            deadline = {
+              didTimeout: hasTimeout,
+              timeRemaining: maskCallable(fnToString, function() { return 50; }, "timeRemaining")
+            };
+          }
+          try { reflectApply(entry.cb, window, [deadline]); } catch (e) {}
+        }, delay]);
+        ricEntries[id] = { cb: callback, timer: timer };
+        return id;
+      });
+    }
+    var cicFound = findDescriptor(window, "cancelIdleCallback");
+    if (cicFound && typeof cicFound.desc.value === "function") {
+      redefineValue(cicFound, function(id) {
+        var entry = ricEntries[id];
+        if (entry) {
+          delete ricEntries[id];
+          reflectApply(clearTimeoutNative, window, [entry.timer]);
+        }
+      });
+    }
+  }
+
+  var rafCallbacks = objCreate(null);
+  var rafIdCounter = 0;
+  var rafInterval = 16.67;
+  var pumpNativeId = 0;
+  var pumpTimer = null;
+  var nativeRAF = window.requestAnimationFrame;
+  var nativeCAF = window.cancelAnimationFrame;
+
+  function hasPendingRaf() {
+    return objKeys(rafCallbacks).length > 0;
+  }
+
+  function drainRafCallbacks() {
+    var now = reflectApply(perfNow, performance, []);
+    var ids = objKeys(rafCallbacks);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var cb = rafCallbacks[id];
+      delete rafCallbacks[id];
+      if (cb) {
+        try { reflectApply(cb, window, [now]); } catch (e) {}
+      }
+    }
+  }
+
+  var rafFound = findDescriptor(window, "requestAnimationFrame");
+  if (rafFound && typeof rafFound.desc.value === "function") {
+    redefineValue(rafFound, function(callback) {
+      if (typeof callback !== "function") {
+        throw new TypeError("Failed to execute 'requestAnimationFrame': parameter 1 is not of type 'Function'.");
+      }
+      var id = ++rafIdCounter;
+      rafCallbacks[id] = callback;
+      scheduleRafPump();
+      return id;
+    });
+  }
+
+  var cafFound = findDescriptor(window, "cancelAnimationFrame");
+  if (cafFound && typeof cafFound.desc.value === "function") {
+    redefineValue(cafFound, function(id) {
+      delete rafCallbacks[id];
+    });
+  }
 
 })();

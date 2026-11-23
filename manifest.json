@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Disable-PageVisibility-API",
-  "version": "1.2",
+  "version": "1.3",
   "description": "Blocks Page Visibility API, so websites cannot detect tab switching, window minimization or navigation — it masks visibility events, focus and page state. You can read source code here: https://github.com/timur-code-guy/Page-Visibility-API-Blocker/",
 
   "browser_specific_settings": {
