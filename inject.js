@@ -3,21 +3,28 @@
 
   var isLoaded = false;
   var FLAG = "pvb";
-
   var disableFullscreen = false;
 
   function loadMainScript() {
     if (isLoaded) return;
-    var xhr = new XMLHttpRequest();
-    xhr.open("GET", browser.runtime.getURL("main.js"), false);
-    xhr.send(null);
-    if (!xhr.responseText) return;
-    isLoaded = true;
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open("GET", browser.runtime.getURL("main.js"), false);
+      xhr.send(null);
+      if (!xhr.responseText) return;
+      isLoaded = true;
 
-    var script = document.createElement("script");
-    script.textContent = xhr.responseText;
-    (document.head || document.documentElement).appendChild(script);
-    script.remove();
+      var script = document.createElement("script");
+      script.textContent = xhr.responseText;
+      (document.head || document.documentElement).appendChild(script);
+      script.remove();
+      window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
+    } catch (e) {
+      isLoaded = false;
+    }
+  }
+
+  function sendFullscreenSetting() {
     window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
   }
 
@@ -41,7 +48,7 @@
   browser.storage.local.get({ enabled: true }, function(result) {
     var enabled = result.enabled !== false;
     disableFullscreen = result.disableFullscreen === true;
-    window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
+    sendFullscreenSetting();
     if (enabled) {
       if (getFlag() === "0") {
         setFlag(null);
@@ -58,7 +65,7 @@
   browser.runtime.onMessage.addListener(function(request) {
     if (request.action === 'fullscreen-toggle') {
       disableFullscreen = request.enabled === true;
-      window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
+      sendFullscreenSetting();
       return;
     }
     if (request.action === 'toggle') {

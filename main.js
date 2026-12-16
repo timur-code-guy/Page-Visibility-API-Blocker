@@ -80,6 +80,11 @@
       redefineValue(found, function() {
         if (!fullscreenEnabled) return reflectApply(nativeRequest, this, arguments);
         if (fakeFullscreenElement === this) return Promise.resolve();
+        if (fakeFullscreenElement !== null) {
+          var previousElement = fakeFullscreenElement;
+          fakeFullscreenElement = null;
+          dispatchFullscreenChange(previousElement);
+        }
         fakeFullscreenElement = this;
         dispatchFullscreenChange(this);
         return Promise.resolve();

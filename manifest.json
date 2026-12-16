@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Disable-PageVisibility-API",
-  "version": "1.4",
+  "version": "1.5",
   "description": "Blocks Page Visibility API signals, including visibility state, focus, and related events. Can intercept Fullscreen API requests and simulate fullscreen state without entering the browser's actual fullscreen mode.",
 
   "browser_specific_settings": {
@@ -23,7 +23,8 @@
       "matches": ["<all_urls>"],
       "js": ["inject.js"],
       "run_at": "document_start",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true
     }
   ],
   "web_accessible_resources": ["main.js"]

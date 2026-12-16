@@ -15,6 +15,13 @@ document.addEventListener('DOMContentLoaded', function() {
     fullscreenToggle.setAttribute('aria-checked', String(enabled));
   }
 
+  function sendTabMessage(tabId, message) {
+    try {
+      const pending = browser.tabs.sendMessage(tabId, message);
+      if (pending && typeof pending.catch === 'function') pending.catch(function() {});
+    } catch (e) {}
+  }
+
   browser.tabs.query({ active: true, currentWindow: true }, function(tabs) {
     if (tabs && tabs[0] && tabs[0].url) {
       try {
@@ -38,7 +45,13 @@ document.addEventListener('DOMContentLoaded', function() {
     updateUI(enabled);
     updateFullscreenUI(fullscreenEnabled);
     if (!enabled && result.disableFullscreen === true) {
-      browser.storage.local.set({ disableFullscreen: false });
+      browser.storage.local.set({ disableFullscreen: false }, function() {
+        browser.tabs.query({}, function(tabs) {
+          tabs.forEach(function(tab) {
+            sendTabMessage(tab.id, { action: 'fullscreen-toggle', enabled: false });
+          });
+        });
+      });
     }
   });
 
@@ -48,7 +61,7 @@ document.addEventListener('DOMContentLoaded', function() {
       updateFullscreenUI(enabled);
       browser.tabs.query({}, function(tabs) {
         tabs.forEach(function(tab) {
-          browser.tabs.sendMessage(tab.id, { action: 'fullscreen-toggle', enabled: enabled });
+          sendTabMessage(tab.id, { action: 'fullscreen-toggle', enabled: enabled });
         });
       });
     });
@@ -63,8 +76,8 @@ document.addEventListener('DOMContentLoaded', function() {
         function notifyTabs() {
           browser.tabs.query({}, function(tabs) {
             tabs.forEach(function(tab) {
-              browser.tabs.sendMessage(tab.id, { action: 'toggle', enabled: newState });
-              browser.tabs.sendMessage(tab.id, { action: 'fullscreen-toggle', enabled: newState && fullscreenToggle.checked });
+              sendTabMessage(tab.id, { action: 'toggle', enabled: newState });
+              sendTabMessage(tab.id, { action: 'fullscreen-toggle', enabled: newState && fullscreenToggle.checked });
               browser.tabs.reload(tab.id);
             });
           });
