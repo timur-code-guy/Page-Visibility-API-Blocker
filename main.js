@@ -20,6 +20,87 @@
   var setTimeoutNative = window.setTimeout;
   var clearTimeoutNative = window.clearTimeout;
   var addEventListenerNative = EventTarget.prototype.addEventListener;
+  var fullscreenEnabled = false;
+  var fakeFullscreenElement = null;
+
+  window.addEventListener("message", function(event) {
+    if (event.source !== window || !event.data || event.data.source !== "pvb-extension" || event.data.action !== "fullscreen-setting") return;
+    fullscreenEnabled = event.data.enabled === true;
+    if (!fullscreenEnabled && fakeFullscreenElement !== null) {
+      var previousElement = fakeFullscreenElement;
+      fakeFullscreenElement = null;
+      dispatchFullscreenChange(previousElement);
+    }
+  }, true);
+
+  function dispatchFullscreenChange(target) {
+    var event;
+    try { event = new Event("fullscreenchange", { bubbles: true }); }
+    catch (e) { event = document.createEvent("Event"); event.initEvent("fullscreenchange", true, false); }
+    (target || document).dispatchEvent(event);
+  }
+
+  function installFullscreenSpoof() {
+    var docProps = ["fullscreenElement", "webkitFullscreenElement", "mozFullScreenElement", "msFullscreenElement"];
+    docProps.forEach(function(prop) {
+      var found = findDescriptor(Document.prototype, prop);
+      if (!found || typeof found.desc.get !== "function") return;
+      var nativeGet = found.desc.get;
+      objDefineProperty(found.owner, prop, {
+        configurable: found.desc.configurable,
+        enumerable: found.desc.enumerable,
+        get: maskCallable(nativeGet, function() {
+          if (fullscreenEnabled) return fakeFullscreenElement;
+          return reflectApply(nativeGet, this, []);
+        }),
+        set: found.desc.set
+      });
+    });
+    ["fullscreen", "webkitIsFullScreen", "mozFullScreen"].forEach(function(prop) {
+      var found = findDescriptor(Document.prototype, prop);
+      if (!found || typeof found.desc.get !== "function") return;
+      var nativeGet = found.desc.get;
+      objDefineProperty(found.owner, prop, {
+        configurable: found.desc.configurable,
+        enumerable: found.desc.enumerable,
+        get: maskCallable(nativeGet, function() {
+          if (fullscreenEnabled) return prop === "fullscreen" || prop === "webkitIsFullScreen" || prop === "mozFullScreen";
+          return reflectApply(nativeGet, this, []);
+        }),
+        set: found.desc.set
+      });
+    });
+
+    var requestNames = ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen", "mozRequestFullScreen", "msRequestFullscreen"];
+    var proto = Element.prototype;
+    requestNames.forEach(function(name) {
+      var found = findDescriptor(proto, name);
+      if (!found || typeof found.desc.value !== "function") return;
+      var nativeRequest = found.desc.value;
+      redefineValue(found, function() {
+        if (!fullscreenEnabled) return reflectApply(nativeRequest, this, arguments);
+        if (fakeFullscreenElement === this) return Promise.resolve();
+        fakeFullscreenElement = this;
+        dispatchFullscreenChange(this);
+        return Promise.resolve();
+      });
+    });
+
+    ["exitFullscreen", "webkitExitFullscreen", "webkitCancelFullScreen", "mozCancelFullScreen", "msExitFullscreen"].forEach(function(name) {
+      var found = findDescriptor(Document.prototype, name);
+      if (!found || typeof found.desc.value !== "function") return;
+      var nativeExit = found.desc.value;
+      redefineValue(found, function() {
+        if (!fullscreenEnabled) return reflectApply(nativeExit, this, arguments);
+        if (fakeFullscreenElement !== null) {
+          var previousElement = fakeFullscreenElement;
+          fakeFullscreenElement = null;
+          dispatchFullscreenChange(previousElement);
+        }
+        return Promise.resolve();
+      });
+    });
+  }
 
   var SpoofedStrings = new NativeMap();
 
@@ -81,6 +162,22 @@
       configurable: found.desc.configurable
     });
   }
+
+  (function installFullscreenEnabledSpoof() {
+    var found = findDescriptor(Document.prototype, "fullscreenEnabled");
+    if (!found || typeof found.desc.get !== "function") return;
+    var nativeGet = found.desc.get;
+    objDefineProperty(found.owner, found.prop, {
+      configurable: found.desc.configurable,
+      enumerable: found.desc.enumerable,
+      get: maskCallable(nativeGet, function() {
+        return fullscreenEnabled ? true : reflectApply(nativeGet, this, []);
+      }),
+      set: found.desc.set
+    });
+  })();
+
+  installFullscreenSpoof();
 
   var hiddenDesc = objGetOwnPropertyDescriptor(Document.prototype, "hidden");
   var visStateDesc = objGetOwnPropertyDescriptor(Document.prototype, "visibilityState");

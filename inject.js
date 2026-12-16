@@ -4,6 +4,8 @@
   var isLoaded = false;
   var FLAG = "pvb";
 
+  var disableFullscreen = false;
+
   function loadMainScript() {
     if (isLoaded) return;
     var xhr = new XMLHttpRequest();
@@ -16,6 +18,7 @@
     script.textContent = xhr.responseText;
     (document.head || document.documentElement).appendChild(script);
     script.remove();
+    window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
   }
 
   function getFlag() {
@@ -37,6 +40,8 @@
 
   browser.storage.local.get({ enabled: true }, function(result) {
     var enabled = result.enabled !== false;
+    disableFullscreen = result.disableFullscreen === true;
+    window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
     if (enabled) {
       if (getFlag() === "0") {
         setFlag(null);
@@ -51,6 +56,11 @@
   });
 
   browser.runtime.onMessage.addListener(function(request) {
+    if (request.action === 'fullscreen-toggle') {
+      disableFullscreen = request.enabled === true;
+      window.postMessage({ source: "pvb-extension", action: "fullscreen-setting", enabled: disableFullscreen }, "*");
+      return;
+    }
     if (request.action === 'toggle') {
       if (request.enabled) {
         setFlag(null);

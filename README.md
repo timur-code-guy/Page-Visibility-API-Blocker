@@ -1,6 +1,6 @@
 # Page-Visibility-API-Blocker
 
-Blocks the Page Visibility API to prevent websites from detecting when you switch tabs, minimize the browser window, or navigate away. This extension intercepts and masks visibility-related events and properties, ensuring websites always perceive your page as active and visible, regardless of your actual browser state.
+Blocks the Page Visibility API to prevent websites from detecting when you switch tabs, minimize the browser window, or navigate away. The extension intercepts and masks visibility-related events and properties so pages are reported as active and visible. It also provides a toggle to intercept Fullscreen API requests and simulate fullscreen state without entering the browser's actual fullscreen mode.
 
 Published version is here: https://addons.mozilla.org/en-US/firefox/addon/disable-pagevisibility-api/
 
